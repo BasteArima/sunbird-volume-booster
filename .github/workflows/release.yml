@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
+      - run: python -m unittest discover -s ci -v
       - run: 'python -m pip install --only-binary=:all: -r ci/requirements.txt'
       - name: Fetch and verify the reviewed Discord build
         run: python ci/discord.py verify
@@ -62,7 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [[ "$head" != "$GITHUB_SHA" ]]; then echo "Superseded commit"; exit 0; fi
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            # A report-only push by GITHUB_TOKEN does not start another release job.
+            report_only=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$head" \
+              --jq '.status == "ahead" and [.files[].filename] == ["MONITORING.md"] and .files[0].status != "renamed"')
+            if [[ "$report_only" != true ]]; then echo "Superseded commit"; exit 0; fi
+          fi
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           tag="v$VERSION"
           if [[ "$latest" == "$tag" ]]; then echo "$tag is already published"; exit 0; fi

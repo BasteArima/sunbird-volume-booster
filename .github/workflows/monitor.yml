@@ -16,6 +16,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.inspect.outputs.tag }}
+      abi: ${{ steps.inspect.outputs.abi }}
     permissions:
       contents: read
       issues: write
@@ -23,7 +26,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: python3 ci/watch.py sunbird
+      - id: inspect
+        run: python3 ci/watch.py sunbird
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -31,6 +35,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 18
+    outputs:
+      version: ${{ steps.detect.outputs.discord }}
+      status: ${{ steps.detect.outputs.status }}
     permissions:
       contents: write
       issues: write
@@ -74,3 +81,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python ci/watch.py report ${{ steps.package.outcome }}
+
+  snapshot:
+    name: Refresh the 30-day monitoring report
+    needs: [sunbird, discord]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      github.repository == 'BasteArima/sunbird-volume-booster'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Record results, including unavailable checks
+        env:
+          DISCORD_VERSION: ${{ needs.discord.outputs.version }}
+          DISCORD_STATUS: ${{ needs.discord.outputs.status }}
+          DISCORD_RESULT: ${{ needs.discord.result }}
+          SUNBIRD_TAG: ${{ needs.sunbird.outputs.tag }}
+          SUNBIRD_ABI: ${{ needs.sunbird.outputs.abi }}
+          SUNBIRD_RESULT: ${{ needs.sunbird.result }}
+        run: python3 ci/snapshot.py
+      - name: Commit only the report when due
+        run: |
+          set -euo pipefail
+          git add -- MONITORING.md
+          if git diff --cached --quiet -- MONITORING.md; then
+            echo "Report is current"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Record Discord and Sunbird monitoring results' --only -- MONITORING.md
+          git push origin HEAD:main

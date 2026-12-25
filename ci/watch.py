@@ -37,7 +37,9 @@ def sunbird():
     source=api(project+"/contents/crates/runtime/src/native.rs?ref="+tag)
     actual=fingerprint(base64.b64decode(source["content"]).decode())
     print("Sunbird",tag,"native ABI prefix",actual)
-    if actual!=Path("ci/sunbird-abi.txt").read_text().strip():
+    matches=actual==Path("ci/sunbird-abi.txt").read_text().strip()
+    github(tag=tag,abi="known" if matches else "changed")
+    if not matches:
         issue("Review native API for Sunbird "+tag,
               f"The native API prefix changed or could not be recognized in [{tag}](https://github.com/sunbird-tools/sunbird/blob/{tag}/crates/runtime/src/native.rs). Check ABI_VERSION, Api through query, and native loading. Review booster.cpp before updating ci/sunbird-abi.txt.")
 

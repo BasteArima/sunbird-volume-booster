@@ -45,3 +45,9 @@ node test-js.cjs
 * Ветка `main` с новой версией в заголовке `volume-booster.js` после успешных тестов выпускается автоматически. Версии не перезаписываются. Для исправления уже вышедшего релиза повысьте версию. В релиз входят `external.json`, JS, DLL, ZIP и SHA256SUMS. Ссылки на JS и DLL закреплены за конкретным тегом.
 
 [Формат репозиториев Sunbird](https://github.com/sunbird-tools/sunbird/blob/8e0c24c29/crates/runtime/src/repos.rs) · [Нативный API](https://github.com/sunbird-tools/sunbird/blob/8e0c24c29/crates/runtime/src/native.rs)
+
+## Поддержка расписания
+
+GitHub [отключает расписания публичных репозиториев после 60 дней без активности](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Поэтому раз в 30 дней мониторинг записывает в [сводку](MONITORING.md) версии компонентов, результаты проверок и ссылку на запуск. Сводка отражает состояние на указанную дату. Свежие результаты всегда доступны в [Actions](https://github.com/BasteArima/sunbird-volume-booster/actions/workflows/monitor.yml).
+
+Для записи используется встроенный `GITHUB_TOKEN` с правом `contents: write`. Если правила защиты `main` запретят запись, шаг `snapshot` завершится с ошибкой. После устранения причины запустите **Monitor Discord and Sunbird → Run workflow**. Если GitHub уже отключил расписание, сначала нажмите **Enable workflow**.
