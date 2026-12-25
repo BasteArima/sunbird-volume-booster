@@ -1,0 +1,76 @@
+name: Monitor Discord and Sunbird
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibility-monitor
+  cancel-in-progress: false
+
+jobs:
+  sunbird:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 ci/watch.py sunbird
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  discord:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - id: detect
+        name: Compare the stable Windows build with the reviewed package
+        run: python ci/discord.py check
+      - id: review
+        if: steps.detect.outputs.status == 'new'
+        run: python ci/watch.py pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Install inspection tools
+        if: steps.detect.outputs.status == 'new' && steps.review.outputs.pending == 'false'
+        run: 'python -m pip install --only-binary=:all: -r ci/requirements.txt'
+      - name: Analyze and prepare a review candidate
+        if: steps.detect.outputs.status == 'new' && steps.review.outputs.pending == 'false'
+        run: python ci/discord.py candidate
+      - name: Test the unpublished candidate
+        id: package
+        if: steps.detect.outputs.status == 'new' && steps.review.outputs.pending == 'false'
+        run: python ci/package.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: steps.package.outcome == 'success'
+        with:
+          name: review-only
+          path: dist/release/${{ steps.package.outputs.version }}/*.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Open a review issue and prepare a branch only for a tested candidate
+        if: >-
+          !cancelled() && steps.detect.outcome == 'success' &&
+          (steps.detect.outputs.status == 'changed' ||
+          (steps.detect.outputs.status == 'new' && steps.review.outputs.pending == 'false'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python ci/watch.py report ${{ steps.package.outcome }}
