@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
-      - run: python -m pip install --only-binary=:all: -r ci/requirements.txt
+      - run: 'python -m pip install --only-binary=:all: -r ci/requirements.txt'
       - name: Fetch and verify the reviewed Discord build
         run: python ci/discord.py verify
       - name: Compile and test native code, JS, ZIP and catalog
