@@ -1,0 +1,73 @@
+name: Test and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --only-binary=:all: -r ci/requirements.txt
+      - name: Fetch and verify the reviewed Discord build
+        run: python ci/discord.py verify
+      - name: Compile and test native code, JS, ZIP and catalog
+        id: package
+        run: python ci/package.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sunbird-release
+          path: dist/release/${{ steps.package.outputs.version }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: sunbird-release
+          path: bundle
+      - name: Validate downloaded assets
+        run: python3 ci/package.py bundle
+      - name: Publish only a newer version from the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then echo "Superseded commit"; exit 0; fi
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          tag="v$VERSION"
+          if [[ "$latest" == "$tag" ]]; then echo "$tag is already published"; exit 0; fi
+          [[ "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)" == "$tag" ]] || exit 1
+          gh release create "$tag" bundle/* --target "$GITHUB_SHA" --latest --generate-notes \
+            --title "Volume Booster $VERSION · Windows x64"
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/external.json" -o published.json
+          cmp bundle/external.json published.json
