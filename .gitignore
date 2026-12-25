@@ -1,0 +1,12 @@
+dist/
+__pycache__/
+.venv/
+.checks/
+*.pdb
+*.dll
+*.exe
+*.distro
+*.zip
+*.obj
+*.lib
+*.exp
